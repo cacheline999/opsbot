@@ -17,7 +17,7 @@
 <script setup lang="ts">
 import { computed, ref, onMounted, onUnmounted, onActivated, onDeactivated, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { NButton, NInput, NSelect, NCard, NTag, NBadge, NFlex, NEmpty, NAlert, NSpin, NTabs, NTabPane, NText, NModal, NTimeline, NTimelineItem, NPopover, NProgress } from 'naive-ui'
+import { NButton, NInput, NSelect, NCard, NTag, NBadge, NFlex, NEmpty, NAlert, NSpin, NTabs, NTabPane, NText, NModal, NTimeline, NTimelineItem, NPopover, NDropdown, NProgress } from 'naive-ui'
 import { useSSE } from '../composables/useSSE'
 import { useSessions } from '../composables/useSessions'
 import { usePlugins } from '../composables/usePlugins'
@@ -471,6 +471,22 @@ const subagentStartCount = computed(() =>
 const bannerKind = computed(() => waitingInputKind(sessionEvents.value))
 
 const showWaitingBanner = computed(() => waitingForAutoReplyFallback.value || bannerKind.value !== null)
+
+// 历史人工回复下拉选项：从 log_manual 事件提取已发送消息，最近优先、去重
+const manualHistoryOptions = computed(() => {
+  const seen = new Set<string>()
+  const options: { label: string; key: string }[] = []
+  for (let i = sessionEvents.value.length - 1; i >= 0; i--) {
+    const e = sessionEvents.value[i]
+    if (e.event_type !== 'log_manual') continue
+    const prompt = (e.data as Record<string, unknown> | null)?.prompt
+    if (typeof prompt !== 'string' || !prompt.trim()) continue
+    if (seen.has(prompt)) continue
+    seen.add(prompt)
+    options.push({ label: prompt, key: prompt })
+  }
+  return options
+})
 
 // ── Pipeline (per-session) ──
 const sessionPipeline = computed(() => {
@@ -1424,6 +1440,11 @@ function onInputEnter(e: KeyboardEvent) {
   doInject()
 }
 
+// 点击历史消息填入输入框，不自动发送
+function fillFromHistory(prompt: string) {
+  manualPrompt.value = prompt
+}
+
 async function doPause() {
   try {
     await pause(sessionId.value, memberRunRouteId.value)
@@ -1990,6 +2011,19 @@ function getInputPlaceholder(): string {
             <n-button v-if="sessionReviewerEnabled" size="small" :disabled="waitingForAutoReplyFallback" @click="toggleReply">
               回复: {{ replyMode === 'auto' ? '自动' : '手动' }}
             </n-button>
+            <n-dropdown
+              trigger="click"
+              placement="top-start"
+              :options="manualHistoryOptions"
+              :disabled="manualHistoryOptions.length === 0"
+              @select="(key: string) => fillFromHistory(key)"
+            >
+              <n-button size="small" quaternary :disabled="manualHistoryOptions.length === 0" title="历史回复">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M12 8v4l3 3"/><circle cx="12" cy="12" r="9"/>
+                </svg>
+              </n-button>
+            </n-dropdown>
             <n-input
               v-model:value="manualPrompt"
               :placeholder="getInputPlaceholder()"

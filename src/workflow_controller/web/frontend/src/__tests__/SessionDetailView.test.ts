@@ -1505,3 +1505,51 @@ describe('SessionDetailView — 可点击日志行深色 hover', () => {
     }
   })
 })
+
+describe('SessionDetailView — 历史消息下拉', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mockSendMessage.mockResolvedValue(true)
+    mockConnected.value = true
+    mockSessions.value = []
+    mockEvents.value = {}
+    mockFetchWithRun(null)
+  })
+
+  // 定位历史下拉触发按钮：title 属性为「历史回复」
+  function findHistoryBtn(wrapper: any) {
+    return wrapper.findAll('button').find((b: any) => b.attributes('title') === '历史回复')
+  }
+
+  it('有 log_manual 事件时历史下拉按钮可用', async () => {
+    mockEvents.value = { 'sess-1': [
+      { session_id: 'sess-1', event_type: 'log_manual', iteration: 1, timestamp: '2026-11-30T10:00:00', data: { prompt: '请继续' } },
+      { session_id: 'sess-1', event_type: 'log_manual', iteration: 2, timestamp: '2026-11-30T10:01:00', data: { prompt: '检查测试结果' } },
+    ] }
+    const wrapper = await mountSessionDetail(makeSession({ run_id: null, state: 'idle', reviewer_mode: 'manual' }))
+    const btn = findHistoryBtn(wrapper)
+    expect(btn).toBeTruthy()
+    expect(btn!.attributes('disabled')).toBeUndefined()
+  })
+
+  it('无 log_manual 事件时历史下拉按钮禁用', async () => {
+    const wrapper = await mountSessionDetail(makeSession({ run_id: null, state: 'idle', reviewer_mode: 'manual' }))
+    const btn = findHistoryBtn(wrapper)
+    expect(btn).toBeTruthy()
+    expect(btn!.attributes('disabled')).toBeDefined()
+  })
+
+  it('点击历史消息填入输入框且不自动发送', async () => {
+    mockEvents.value = { 'sess-1': [
+      { session_id: 'sess-1', event_type: 'log_manual', iteration: 1, timestamp: '2026-11-30T10:00:00', data: { prompt: '请继续完成测试' } },
+    ] }
+    const wrapper = await mountSessionDetail(makeSession({ run_id: null, state: 'idle', reviewer_mode: 'manual' }))
+    const input = wrapper.find('input')
+    // 模拟 dropdown select 事件：直接调用组件实例上的 fillFromHistory
+    const vm = (wrapper as any).vm
+    vm.fillFromHistory('请继续完成测试')
+    await flushPromises()
+    expect(input.element.value).toBe('请继续完成测试')
+    expect(mockSendMessage).not.toHaveBeenCalled()
+  })
+})
