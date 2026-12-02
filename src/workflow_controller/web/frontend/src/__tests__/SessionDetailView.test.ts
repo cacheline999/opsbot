@@ -14,6 +14,7 @@
 
 /// <reference types="node" />
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import type { Mock } from 'vitest'
 import { mount, flushPromises, enableAutoUnmount } from '@vue/test-utils'
 import { ref } from 'vue'
 import { createRouter, createMemoryHistory } from 'vue-router'
@@ -327,63 +328,136 @@ describe('SessionDetailView — Reviewer 状态', () => {
     mockSessions.value = []
   })
 
-  it('Reviewer 节点详情显示会话冻结的审查目标，展开后保留全文', async () => {
-    await enableRealTopology()
-    const reviewerEvent = {
-      session_id: 'sess-1',
-      timestamp: '2026-11-18T00:00:00',
-      event_type: 'log_auto',
-      data: { hook: 'stop_hook_llm', decision: 'block' },
-    }
+  // Reviewer 目标编辑区的元素与输入辅助（弹层挂到了 body 下）
+  const goalArea = () => document.body.querySelector('.agent-detail-reviewer')!
+  const goalTextarea = () => goalArea().querySelector('textarea') as HTMLTextAreaElement
+  const goalUpdateBtn = () =>
+    [...goalArea().querySelectorAll('button')].find(b => b.textContent?.trim() === '更新') as HTMLButtonElement
+  async function typeGoal(text: string) {
+    goalTextarea().value = text
+    goalTextarea().dispatchEvent(new Event('input'))
+    await flushPromises()
+  }
+  // PUT 交给给定的桩，其余请求沿用 mockFetchWithRun 的应答
+  function mockGoalFetch(put: Mock) {
     mockFetchWithRun(null)
-    globalThis.fetch = vi.fn().mockImplementation((url: string) => Promise.resolve({
+    const base = globalThis.fetch
+    globalThis.fetch = vi.fn().mockImplementation((url: string, init?: any) => {
+      if (init?.method === 'PUT') return put(url, init)
+      if (url.includes('/api/v1/events')) {
+        return Promise.resolve({ ok: true, json: vi.fn().mockResolvedValue({ events: [] }) })
+      }
+      return base(url, init)
+    })
+  }
+  // PUT 立即返回指定的保存值
+  function mockGoalSave(savedGoal: string) {
+    const put = vi.fn().mockResolvedValue({
       ok: true,
-      json: vi.fn().mockResolvedValue(
-        url.includes('/api/v1/events')
-          ? { events: [reviewerEvent] }
-          : {},
-      ),
-    }))
+      json: vi.fn().mockResolvedValue({ ok: true, task_goal: savedGoal }),
+    })
+    mockGoalFetch(put)
+    return put
+  }
+
+  it('Reviewer 目标以生效值起稿，修改后「更新」调用接口并以响应值回到禁用态', async () => {
+    await enableRealTopology()
+    const put = mockGoalSave('收窄后的目标')
     const wrapper = await mountSessionDetail(makeSession({
       reviewer_enabled: true,
-      reviewer_task_goal: '第一行目标\n第二行目标',
+      reviewer_task_goal: '原目标',
     }))
 
-    expect(wrapper.find('.reviewer-task-text').exists()).toBe(false)
     ;(wrapper.vm as any).onSelectAgent('reviewer')
     await flushPromises()
-    expect((wrapper.vm as any).selectedAgent?.role).toBe('reviewer')
-    expect((wrapper.vm as any).showAgentDetail).toBe(true)
-    expect(document.body.textContent).toContain('Reviewer 目标')
-    const expand = [...document.body.querySelectorAll('button')].find(b => b.textContent === '展开')
-    expect(expand).toBeTruthy()
-    expand!.click()
-    await new Promise(resolve => setTimeout(resolve, 0))
-    expect(document.body.querySelector('.reviewer-task-text')?.textContent).toBe('第一行目标\n第二行目标')
+    expect(goalTextarea().value).toBe('原目标')
+    expect(goalUpdateBtn().disabled).toBe(true)
+
+    await typeGoal('收窄后的目标')
+    expect(goalUpdateBtn().disabled).toBe(false)
+    goalUpdateBtn().click()
+    await flushPromises()
+
+    expect(put).toHaveBeenCalledTimes(1)
+    const [url, init] = put.mock.calls[0]
+    expect(url).toBe('/api/v1/sessions/sess-1/reviewer-task-goal')
+    expect(init.method).toBe('PUT')
+    expect(JSON.parse(init.body)).toEqual({ task_goal: '收窄后的目标' })
+    expect(goalTextarea().value).toBe('收窄后的目标')
+    expect(goalUpdateBtn().disabled).toBe(true)
+    expect(mockToast.success).toHaveBeenCalledWith('Reviewer 目标已更新')
+    // 保存成功后重拉会话详情：已离开内存池的历史会话靠它刷新
+    const urls = (globalThis.fetch as Mock).mock.calls.map(call => call[0])
+    const putAt = urls.lastIndexOf('/api/v1/sessions/sess-1/reviewer-task-goal')
+    expect(urls.indexOf('/api/v1/sessions/sess-1', putAt)).toBeGreaterThan(putAt)
+    wrapper.unmount()
+  })
+
+  it('本端保存后另一端改了目标：以会话当前值起稿，按钮按当前值判断', async () => {
+    await enableRealTopology()
+    mockGoalSave('X')
+    const wrapper = await mountSessionDetail(makeSession({
+      reviewer_enabled: true,
+      reviewer_task_goal: '原目标',
+    }))
+
+    ;(wrapper.vm as any).onSelectAgent('reviewer')
+    await flushPromises()
+    await typeGoal('X')
+    goalUpdateBtn().click()
+    await flushPromises()
+    // 快照尚未追平：这段窗口内以本端保存值为准，按钮保持禁用
+    expect(goalUpdateBtn().disabled).toBe(true)
+
+    // 另一端把目标改成 Y，本端收到新的会话快照
+    mockSessions.value = [makeSession({ reviewer_enabled: true, reviewer_task_goal: 'Y' })]
+    await flushPromises()
     ;(wrapper.vm as any).showAgentDetail = false
     await flushPromises()
     ;(wrapper.vm as any).onSelectAgent('reviewer')
     await flushPromises()
-    expect(document.body.querySelector('.reviewer-task-text')).toBeNull()
+    expect(goalTextarea().value).toBe('Y')
+    await typeGoal('X')
+    expect(goalUpdateBtn().disabled).toBe(false)
+    await typeGoal('Y')
+    expect(goalUpdateBtn().disabled).toBe(true)
     wrapper.unmount()
   })
 
-  it('reviewer_task_goal 为空时详情不渲染审查目标区域', async () => {
+  it('PUT 往返期间其他端改了目标：返回后以快照为准，不保留本端保存值', async () => {
+    await enableRealTopology()
+    let resolvePut: (value: unknown) => void = () => {}
+    const put = vi.fn().mockImplementation(
+      () => new Promise(resolve => { resolvePut = resolve }),
+    )
+    mockGoalFetch(put)
+    const wrapper = await mountSessionDetail(makeSession({
+      reviewer_enabled: true,
+      reviewer_task_goal: 'X',
+    }))
+
+    ;(wrapper.vm as any).onSelectAgent('reviewer')
+    await flushPromises()
+    await typeGoal('B')
+    goalUpdateBtn().click()
+    await flushPromises()
+    expect(put).toHaveBeenCalledTimes(1)
+    // PUT 尚未返回时，另一端写入的 W 先经快照到达，且是服务端的最终值
+    mockSessions.value = [makeSession({ reviewer_enabled: true, reviewer_task_goal: 'W' })]
+    await flushPromises()
+    resolvePut({ ok: true, json: vi.fn().mockResolvedValue({ ok: true, task_goal: 'B' }) })
+    await flushPromises()
+
+    expect(goalTextarea().value).toBe('W')
+    expect(goalUpdateBtn().disabled).toBe(true)
+    await typeGoal('B')
+    expect(goalUpdateBtn().disabled).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('reviewer_task_goal 为空时仍渲染目标编辑器，空白草稿下「更新」禁用', async () => {
     await enableRealTopology()
     mockFetchWithRun(null)
-    globalThis.fetch = vi.fn().mockImplementation((url: string) => Promise.resolve({
-      ok: true,
-      json: vi.fn().mockResolvedValue(
-        url.includes('/api/v1/events')
-          ? { events: [{
-              session_id: 'sess-1',
-              timestamp: '2026-11-18T00:00:00',
-              event_type: 'log_auto',
-              data: { hook: 'stop_hook_llm', decision: 'block' },
-            }] }
-          : {},
-      ),
-    }))
     const wrapper = await mountSessionDetail(makeSession({
       reviewer_enabled: true,
       reviewer_task_goal: null,
@@ -391,8 +465,97 @@ describe('SessionDetailView — Reviewer 状态', () => {
 
     ;(wrapper.vm as any).onSelectAgent('reviewer')
     await flushPromises()
-    expect(document.body.querySelector('.agent-detail-reviewer')).toBeNull()
-    expect([...document.body.querySelectorAll('button')].some(b => b.textContent === '展开')).toBe(false)
+    expect(goalArea()).not.toBeNull()
+    expect(goalTextarea().value).toBe('')
+    expect(goalUpdateBtn().disabled).toBe(true)
+
+    await typeGoal('   ')
+    expect(goalUpdateBtn().disabled).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('保存失败时提示后端 detail 或错误，草稿保留且按钮恢复可用', async () => {
+    await enableRealTopology()
+    const put = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 400,
+      json: vi.fn().mockResolvedValue({ detail: 'task_goal must not be empty' }),
+    })
+    mockGoalFetch(put)
+    const wrapper = await mountSessionDetail(makeSession({
+      reviewer_enabled: true,
+      reviewer_task_goal: '原目标',
+    }))
+
+    ;(wrapper.vm as any).onSelectAgent('reviewer')
+    await flushPromises()
+    await typeGoal('新目标')
+    goalUpdateBtn().click()
+    await flushPromises()
+    expect(mockToast.error).toHaveBeenLastCalledWith('Reviewer 目标更新失败: task_goal must not be empty')
+
+    put.mockImplementationOnce(() => Promise.reject(new Error('boom')))
+    goalUpdateBtn().click()
+    await flushPromises()
+    expect(mockToast.error).toHaveBeenLastCalledWith('Reviewer 目标更新失败: Error: boom')
+
+    expect(goalTextarea().value).toBe('新目标')
+    expect(goalUpdateBtn().disabled).toBe(false)
+    expect(mockToast.success).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('会话已结束、reviewer 已放行时编辑器仍可用', async () => {
+    await enableRealTopology()
+    mockFetchWithRun(null)
+    mockEvents.value = {
+      'sess-1': [{
+        session_id: 'sess-1',
+        timestamp: '2026-11-18T00:00:00',
+        event_type: 'log_auto',
+        data: { hook: 'stop_hook_llm', decision: 'let_exit' },
+      }],
+    }
+    const wrapper = await mountSessionDetail(makeSession({
+      reviewer_enabled: true,
+      reviewer_task_goal: '原目标',
+      state: 'completed',
+      result: 'success',
+    }))
+
+    ;(wrapper.vm as any).onSelectAgent('reviewer')
+    await flushPromises()
+    expect((wrapper.vm as any).selectedAgent?.status).toBe('completed')
+    expect(goalTextarea().disabled).toBe(false)
+    expect(goalUpdateBtn().disabled).toBe(true)
+
+    await typeGoal('收窄后的目标')
+    expect(goalUpdateBtn().disabled).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('正在编辑的草稿不被会话快照覆盖，关闭弹层后丢弃', async () => {
+    await enableRealTopology()
+    mockFetchWithRun(null)
+    const wrapper = await mountSessionDetail(makeSession({
+      reviewer_enabled: true,
+      reviewer_task_goal: '原目标',
+    }))
+
+    ;(wrapper.vm as any).onSelectAgent('reviewer')
+    await flushPromises()
+    await typeGoal('草稿')
+    mockSessions.value = [makeSession({ reviewer_enabled: true, reviewer_task_goal: '另一端的目标' })]
+    await flushPromises()
+    expect(goalTextarea().value).toBe('草稿')
+    expect(goalUpdateBtn().disabled).toBe(false)
+
+    ;(wrapper.vm as any).showAgentDetail = false
+    await flushPromises()
+    ;(wrapper.vm as any).onSelectAgent('reviewer')
+    await flushPromises()
+    expect(goalTextarea().value).toBe('另一端的目标')
+    expect(goalUpdateBtn().disabled).toBe(true)
     wrapper.unmount()
   })
 })
