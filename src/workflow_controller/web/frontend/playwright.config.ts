@@ -43,10 +43,11 @@ export default defineConfig({
     // `--insight` 显式指向仓库内 fixture：66f929db 起 `--insight` 裸旗走
     // PATH 查找，会命中用户全局安装的真实 cannbot-insight（非确定性、
     // 缺 fake 标记、上游不可达时反代 502）。
-    command: `npm --prefix src/workflow_controller/web/frontend run build && E2E_INSIGHT_PID_FILE=${INSIGHT_PID_FILE} UV_CACHE_DIR=/tmp/workflow-controller-uv-cache uv run workflow-controller web --insight "${repoRoot}/tests/cannbot-insight/start.sh" --no-open --host 127.0.0.1 --port 18600`,
+    command: `npm --prefix src/workflow_controller/web/frontend run build && E2E_INSIGHT_PID_FILE="${INSIGHT_PID_FILE}" UV_CACHE_DIR=/tmp/workflow-controller-uv-cache uv run workflow-controller web --insight "${repoRoot}/tests/cannbot-insight/start.sh" --no-open --host 127.0.0.1 --port 18600`,
     cwd: repoRoot,
     url: 'http://127.0.0.1:18600/api/v1/health',
-    timeout: 120_000,
+    // covers frontend build + backend boot on a cold CI runner
+    timeout: 180_000,
     reuseExistingServer: false,
     stdout: 'pipe',
     stderr: 'pipe',

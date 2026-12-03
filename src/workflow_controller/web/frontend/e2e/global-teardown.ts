@@ -50,7 +50,7 @@ function remainingFixtureProcesses(): number[] {
 }
 
 export default function globalTeardown() {
-  const pidFile = process.env.E2E_INSIGHT_PID_FILE || INSIGHT_PID_FILE
+  const pidFile = INSIGHT_PID_FILE
   if (existsSync(pidFile)) {
     const pids = readFileSync(pidFile, 'utf8')
       .split(/\s+/)

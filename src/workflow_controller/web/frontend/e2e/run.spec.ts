@@ -82,11 +82,12 @@ async function mockRun(page: Page) {
 }
 
 test('paused Run can be resumed and exported', async ({ page }) => {
+  // 控制条文案为「续跑」（paused → resume；终态 → restart），与成员行内「恢复」区分
   const actions = await mockRun(page)
   await page.goto('/run/e2e-run', { waitUntil: 'domcontentloaded' })
 
   await expect(page.getByText('E2E workflow')).toBeVisible()
-  await page.getByRole('button', { name: '恢复' }).click()
+  await page.getByRole('button', { name: '续跑', exact: true }).click()
   await expect.poll(() => actions).toContain('resume')
 
   await page.getByRole('button', { name: '导出' }).click()
@@ -165,7 +166,11 @@ test('Run panels follow the dark theme and scroll inside bounded containers', as
     context: `node=node-${i}`,
     returncode: null,
   }))
-  const nodes = Array.from({ length: 30 }, (_, i) => ({
+  // 成员/进程/事件的溢出造数与 DAG 节点数无关，DAG 只需「带子图的 node-0 + 依赖链」。
+  // 主图依赖边来自投影 edges：不给 edges 时节点同为 rank 0 横向铺开，节点一多
+  // fit-to-view 便钳在 MIN_ZOOM 仍超视口，node-0 连同「子图 ▸」被裁到应用侧栏之下
+  // 不可点；8 节点链纵向布列，适配后 node-0 完整可见。
+  const nodes = Array.from({ length: 8 }, (_, i) => ({
     id: `node-${i}`,
     status: i === 0 ? 'running' : 'pending',
     task_type: i === 0 ? 'generator' : 'bash',
@@ -175,11 +180,12 @@ test('Run panels follow the dark theme and scroll inside bounded containers', as
     attempts: 1,
     gen: 0,
   }))
+  const edges = nodes.slice(1).map((node, i) => ({ from: `node-${i}`, to: node.id }))
   const events = Array.from({ length: 400 }, (_, i) => ({
     id: i + 1,
     run_id: 'overflow-run',
     source: 'run_events',
-    context: `node=node-${i % 30}`,
+    context: `node=node-${i % nodes.length}`,
     timestamp: `2026-11-04T19:00:${String(i % 60).padStart(2, '0')}Z`,
     event_type: i === 0 ? 'node_history' : 'process_output',
     data: i === 0
@@ -203,7 +209,7 @@ test('Run panels follow the dark theme and scroll inside bounded containers', as
         status: 'running',
         graph_id: 'overflow-graph',
         nodes,
-        edges: [],
+        edges,
         subgraphs: [{
           parent_node: 'node-0',
           status: 'passed',
@@ -423,10 +429,15 @@ test('node history folds duplicate attempts by generation and keeps the latest o
   await expect(detail.getByText('second attempt output', { exact: true })).toBeVisible()
   await expect(detail.getByText('stale attempt output')).toHaveCount(0)
 
-  // 回滚 #1 代带的 worker → 下一代尝试（承接关系/单次尝试）
-  await page.locator('.graph-dag text').filter({ hasText: 'worker' }).nth(1).click()
+  // 回滚 #1 代带的 worker → 下一代尝试（承接关系/单次尝试）。跨代切换走侧栏「其他代」
+  // chip：代带左→右排布，回滚带落在画布右缘，详情侧栏展开后盖住该带节点，DAG 内直点会被拦截
+  const peerChip = detail.locator('.peer-chip')
+  await expect(peerChip).toHaveText(['回滚 #1'])
+  await peerChip.click()
   await expect(detail.getByText('next generation output', { exact: true })).toBeVisible()
   await expect(detail.locator('.attempt-card')).toHaveCount(1)
+  // 切到回滚 #1 代后，「其他代」反向列出第 1 次运行
+  await expect(peerChip).toHaveText(['第 1 次运行'])
 })
 
 test('invalid event cursors show inline retry and recover to the empty state', async ({ page }) => {

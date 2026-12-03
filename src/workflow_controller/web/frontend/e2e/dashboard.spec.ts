@@ -20,7 +20,7 @@ import { expect, test, type Page } from './fixtures'
 //   DA-06 新建表单 runtime 联动（③表单造数）
 //   DA-07 高级设置：评估器说明与迭代上限（③表单造数）
 //   DA-08 workflow 表单分支与下发字段（③表单造数）
-//   DA-09 新建弹窗提交门控（③状态不可达：矩阵 boot 恒种假 provider）
+//   DA-09 无供应商引导到设置 + 新建弹窗提交门控（③状态不可达：矩阵 boot 恒种假 provider）
 //   DA-10 无项目时的侧栏入口（③状态不可达：矩阵 project_dir 非空且已种 provider）
 //   DA-11 Provider 下拉禁用原因（③状态组合：需多 provider 状态）
 // 约定沿 §4：placeholder / form-item label 定位（不用位置序号）、page.route
@@ -257,16 +257,18 @@ test('graph workflow branch posts the yaml program path and navigates to the Run
   }
 })
 
-test('new-session submit stays gated until auth and the project become ready', async ({ page }) => {
+test('new-session without a provider guides to settings and submit stays gated until the project is ready', async ({ page }) => {
   // DA-09 ③状态不可达：矩阵层 boot 恒种假 provider（has_api_key 恒真），门控的
   // 禁用分支在真实链路不可达，只能 mock。
   // 代码事实（与设计文档 §6.1 的表述差异）：authReady 仅由 App.vue 挂载时的
   // GET /auth/status has_api_key 驱动（useAuth.checkAuth），SSE auth_update 只喂
   // 模型下拉数据源 authState；projectDir 由 SSE config_update 驱动
-  // （useProjectPaths）。因此本条用 has_api_key 翻转 + reload 驱动 auth 门控，
-  // 用 SSE 重连帧的 config_update 翻转驱动弹窗内 projectDir 门控
-  // （提交条件 !projectDir || loading || !authReady || starting，NewSessionModal）。
+  // （useProjectPaths）。项目行「＋」不按 authReady 禁用：未配置供应商时点击改为
+  // 提示并直达设置的「模型供应商」页（不持久化 project_dir、不开弹窗；authChecking
+  // 期间放行），弹窗内提交按钮仍是门控终端（!projectDir || loading || !authReady
+  // || starting，NewSessionModal）。
   let authOk = false
+  let configPuts = 0
   let frameConfig: Record<string, unknown> = { project_dir: PROJECT_DIR, recent_dirs: [PROJECT_DIR] }
   await page.route('**/api/v1/events/stream', (route) => route.fulfill({
     contentType: 'text/event-stream',
@@ -279,6 +281,7 @@ test('new-session submit stays gated until auth and the project become ready', a
       return route.fulfill({ json: { reviewer: { enabled: false, mode: 'auto' } } })
     }
     if (route.request().method() === 'PUT') {
+      configPuts += 1
       return route.fulfill({ json: { ok: true } })
     }
     return route.continue()
@@ -286,12 +289,21 @@ test('new-session submit stays gated until auth and the project become ready', a
   await page.route('**/api/v1/plugins', (route) => route.fulfill({ json: { plugins: [] } }))
   await page.route('**/api/v1/project-config*', (route) => route.fulfill({ json: {} }))
 
-  // 无可用 provider：authReady=false，新建入口按钮即被门控（弹窗无从打开）。
+  // 无可用 provider：鉴权落定后（/auth/status 已返回，authChecking=false）入口仍可点，
+  // 点击引导到设置而非打开弹窗，也不发起 PUT /config。
+  const authChecked = page.waitForResponse('**/api/v1/auth/status')
   await page.goto('/', { waitUntil: 'domcontentloaded' })
+  await (await authChecked).finished()
   const entry = page.locator('.project-row.active').getByRole('button', { name: '新建会话', exact: true })
-  await expect(entry).toBeDisabled()
+  await expect(entry).toBeEnabled()
+  await entry.click()
+  await expect(page.getByText('请先在设置中配置模型供应商')).toBeVisible()
+  const settings = page.getByRole('dialog')
+  await expect(settings.locator('.n-tabs-tab--active')).toHaveText('模型供应商')
+  await expect(page.getByRole('button', { name: '启动会话' })).toHaveCount(0)
+  expect(configPuts).toBe(0)
 
-  // provider 就绪（has_api_key=true）后 reload 重新鉴权：入口可用、弹窗提交可用。
+  // provider 就绪（has_api_key=true）后 reload 重新鉴权：入口照常打开弹窗，弹窗提交可用。
   authOk = true
   await page.reload({ waitUntil: 'domcontentloaded' })
   await expect(entry).toBeEnabled()
@@ -299,6 +311,7 @@ test('new-session submit stays gated until auth and the project become ready', a
   const modal = page.getByRole('dialog')
   const submit = modal.getByRole('button', { name: '启动会话' })
   await expect(submit).toBeEnabled()
+  expect(configPuts).toBe(1)
 
   // SSE 重连帧把 project_dir 清空 → 弹窗提交按钮实时转禁用；恢复推送后转可用。
   frameConfig = { project_dir: '', recent_dirs: [] }

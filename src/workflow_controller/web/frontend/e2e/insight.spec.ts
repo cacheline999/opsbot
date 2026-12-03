@@ -19,7 +19,9 @@ test('Dashboard renders through the Workflow Controller Web process', async ({ p
 
   expect(response?.status()).toBe(200)
   await expect(page).toHaveURL(/\/$/)
-  await expect(page.getByRole('heading', { level: 2 })).toBeVisible()
+  // 首页右侧仅呈现外观背景占位、没有标题（Web-UI.md「首页」节），应用外壳以侧栏为锚点
+  await expect(page.locator('.sidebar')).toBeVisible()
+  await expect(page.locator('.app-main-layout .dashboard-placeholder')).toBeVisible()
 })
 
 test('Insight page, assets, API and RSC route use the Workflow Controller proxy', async ({ page, request, baseURL }) => {
