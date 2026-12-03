@@ -1,3 +1,3 @@
 # axcor_sha 为 pyproject.toml 中 axcor Git 标签指向的提交，供 install.sh 构建内核与插件。
 # 更新标签后重新执行 uv lock，并确认 uv.lock 解析出的提交与 axcor_sha 一致。
-axcor_sha: 9c65f4e0eb8c0373943daa6f94e47b8d0a8b5fae
+axcor_sha: 0cc63cc31d736142f2678b4ee47776096307881a
