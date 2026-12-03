@@ -297,10 +297,25 @@ export function deriveTopology(
         reviewerNode!.endedAt = Number.isNaN(ts) ? null : ts
         const fbEdge = feedbackEdgeOf(edges)
         if (fbEdge) fbEdge.status = 'completed'
-      } else if (decision === 'block') {
+      } else if (
+        decision === 'block' ||
+        decision === 'block_with_feedback' ||
+        decision === 'wait_and_retry'
+      ) {
         reviewerNode!.status = 'running'
+        reviewerNode!.endedAt = null
         const fbEdge = feedbackEdgeOf(edges)
         if (fbEdge) fbEdge.status = 'running'
+      }
+    }
+
+    // task_goal 更新使旧的 let_exit 完成判定失效：验收标准已变，旧判定不再代表当前标准下的完成
+    if (reviewerEnabled && e.event_type === 'log_auto' && d.action === 'reviewer_task_goal_updated') {
+      if (reviewerNode && reviewerNode.status === 'completed') {
+        reviewerNode.status = 'idle'
+        reviewerNode.endedAt = null
+        const fbEdge = feedbackEdgeOf(edges)
+        if (fbEdge) fbEdge.status = 'stopped'
       }
     }
   }
