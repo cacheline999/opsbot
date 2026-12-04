@@ -269,22 +269,22 @@ test('MX-02 run 级暂停/恢复真链路：pause_reason 呈现与恢复收敛�
   const runId = runView.runId()
   const workerId = await awaitMember(page, runId, m => m.state === 'running')
 
-  // run 级暂停暂无 UI 入口（RunView 控制条无「暂停」按钮），走 API 面
-  const pauseRes = await page.request.post(`/api/v1/runs/${runId}/pause`)
-  expect(pauseRes.status()).toBe(202)
-  expect(await pauseRes.json()).toMatchObject({ accepted: true })
-
-  // UI：已暂停徽章 + pause_reason 标签（用户暂停）+ 控制条「恢复」
+  // UI：控制条「暂停」→ 已暂停徽章 + pause_reason 标签（用户暂停）+ 控制条换出「续跑」
+  await expect(controlBarButton(page, '暂停')).toBeVisible({ timeout: uiTimeout(15_000) })
+  await controlBarButton(page, '暂停').click()
+  await expect(page.getByText('run 操作已受理：pause').first())
+    .toBeVisible({ timeout: uiTimeout(10_000) })
   await runView.expectStatus('已暂停')
   await runView.expectPauseReason('用户暂停')
-  await expect(controlBarButton(page, '恢复'))
+  // 控制条文案为「续跑」（paused → resume；终态 → restart），与成员行内的「恢复」区分
+  await expect(controlBarButton(page, '续跑'))
     .toBeVisible({ timeout: uiTimeout(15_000) })
   // 组控挂起在跑成员（run 面回读）
   await expect.poll(() => memberPaused(page, runId, workerId),
     { timeout: 30_000, intervals: [1_000] }).toBe(true)
 
-  // 恢复 → 慢速回合续跑后收敛完成
-  await controlBarButton(page, '恢复').click()
+  // 续跑 → 慢速回合继续后收敛完成
+  await controlBarButton(page, '续跑').click()
   await expect(page.getByText('run 操作已受理：resume').first())
     .toBeVisible({ timeout: uiTimeout(10_000) })
   await runView.expectStatus('已完成', uiTimeout(120_000))
@@ -307,10 +307,10 @@ test('MX-03 run 停止与重开续跑：stopped 断点 → 重启收敛完成', 
   await expect.poll(() => runStatus(page, runId),
     { timeout: 30_000, intervals: [1_000] }).toBe('stopped')
 
-  // 终态控制条换出「重启」；重开续跑（shim 回合计数按 cwd 延续）收敛完成
-  await expect(controlBarButton(page, '重启'))
+  // 终态控制条换出「续跑」（restart）；重开续跑（shim 回合计数按 cwd 延续）收敛完成
+  await expect(controlBarButton(page, '续跑'))
     .toBeVisible({ timeout: uiTimeout(15_000) })
-  await controlBarButton(page, '重启').click()
+  await controlBarButton(page, '续跑').click()
   await expect(page.getByText('run 操作已受理：restart').first())
     .toBeVisible({ timeout: uiTimeout(10_000) })
   await runView.expectStatus('已完成', uiTimeout(120_000))

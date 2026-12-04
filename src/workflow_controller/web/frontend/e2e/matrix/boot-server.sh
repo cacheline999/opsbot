@@ -16,12 +16,12 @@
 # 矩阵层 e2e 后端引导（playwright.matrix.config.ts 的 webServer.command）。
 #
 # 与现有 mock 层套件（playwright.config.ts，端口 18600，读仓库根用户配置）
-# 隔离：独立 cwd / HOME / 配置 / 密钥 / 端口，PATH 前置 CLI shim，并临时
-# 启用 breather 插件（快照 + teardown 恢复，见 global-teardown.ts）。
+# 隔离：独立 cwd / HOME / 配置 / 密钥 / 端口，PATH 前置 CLI shim，并在隔离
+# 配置里临时启用 breather / agent_traceback 插件（见 4 段）。
 #
 # E2E_LIVE=1 切 live 冒烟模式：不注入 shim、不种假 provider——worker/
 # 评估器直连环境真实 Provider（settings 目录隔离，见 3b 段）与真实
-# claude CLI（真实 HOME）。MATRIX_ROOT / 独立端口 / breather 临时启用
+# claude CLI（真实 HOME）。MATRIX_ROOT / 独立端口 / 插件临时启用
 # 两种模式共用。
 set -euo pipefail
 
@@ -134,29 +134,26 @@ if [ "$E2E_LIVE" = "1" ]; then
     fi
   done
 fi
-# ── 4. 插件临时启用（快照 + teardown 恢复，见 global-teardown.ts）──────
+# ── 4. 插件临时启用：在隔离配置根写用户级覆盖 ────────────────────────────
 # 矩阵用例需要真实启用部分默认关闭的内置插件（breather 交接、
-# agent_traceback 检查点）。启停/行内配置写源码树 src/workflow_controller/plugins/
-# <name>/config.yaml（PluginRegistry 默认目录），必须快照还原防止污染
-# 工作区（设计文档 §8.6）：快照目录在 MATRIX_ROOT 之外（该目录每次启动
-# 被重建），清单集中在此声明。自愈：若上次运行被硬杀、快照残留（teardown
-# 未执行），先按快照还原，避免把上次运行留下的 enabled: true 当成本次
-# 运行的"原始状态"。
-PLUGIN_SNAPSHOT_DIR="${WORKFLOW_CONTROLLER_E2E_PLUGIN_SNAPSHOT_DIR:-/tmp/workflow-controller-e2e-plugin-snapshots}"
-mkdir -p "$PLUGIN_SNAPSHOT_DIR"
-# 矩阵层临时启用的插件清单（boot 时快照原状 → 强制 enabled: true）。
-E2E_ENABLED_PLUGINS="breather agent_traceback"
-for name in $E2E_ENABLED_PLUGINS; do
-  cfg="$REPO_ROOT/src/workflow_controller/plugins/$name/config.yaml"
-  snap="$PLUGIN_SNAPSHOT_DIR/$name.yaml"
-  if [ -f "$snap" ]; then
-    cp "$snap" "$cfg"
-  fi
-  cp "$cfg" "$snap"
-  if grep -q '^enabled: false' "$cfg"; then
-    sed -i.tmp 's/^enabled: false/enabled: true/' "$cfg"
-    rm -f "$cfg.tmp"
-  fi
+# agent_traceback 检查点）。内置插件随 axcor 发行包安装，包内 config.yaml
+# 是只读默认，启停/行内配置写入用户级覆盖目录 <配置根>/plugins/<name>/
+# config.yaml（浅合并到包内默认之上），配置根与 settings.conf 同根：shim
+# 模式是隔离 HOME 下的两个 platformdirs 落点，live 模式是 3b 段的隔离
+# settings 目录。两种模式都不触及源码树与开发者真实配置，无需还原。
+if [ "$E2E_LIVE" = "1" ]; then
+  config_roots=("$LIVE_SETTINGS_DIR")
+else
+  config_roots=(
+    "$MATRIX_ROOT/home/.config/workflow-controller"
+    "$MATRIX_ROOT/home/Library/Application Support/workflow-controller"
+  )
+fi
+for name in breather agent_traceback; do
+  for config_root in "${config_roots[@]}"; do
+    mkdir -p "$config_root/plugins/$name"
+    printf 'enabled: true\n' > "$config_root/plugins/$name/config.yaml"
+  done
 done
 
 # ── 5. 起被测服务：shim 模式 PATH 前置 shim、HOME/XDG 隔离，cwd = 矩阵根；
