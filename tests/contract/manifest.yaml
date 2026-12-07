@@ -13,4 +13,5 @@ routes:
     - [POST, "/api/v1/sessions/{session_id}/upload-to-context-bay", []]
     - [GET, "/api/v1/sessions/{session_id}/upload-progress/{task_id}", []]
 
-  internal: []
+  internal:
+    - [GET, "/api/v1/boot/status", []]

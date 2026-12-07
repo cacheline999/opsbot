@@ -37,6 +37,7 @@ log = logging.getLogger(__name__)
 # 与本控制台共用）；这里只登记需要领域包、Insight 或前端资源的路由。
 # (模块名, 前缀, tag, 中文描述)
 CONSOLE_DOMAIN_ROUTES: tuple[tuple[str, str, str, str], ...] = (
+    ("boot_status", "/api/v1", "boot_status", "Web 启动状态诊断"),
     ("context_bay", "/api/v1", "context_bay", "insight 导入与 Context Bay 上传"),
 )
 
@@ -76,6 +77,14 @@ def register_context_bay_router(app: FastAPI) -> None:
         providers = {}
         app.state.config_section_providers = providers
     providers["context_bay"] = service
+
+
+def register_boot_status_router(app: FastAPI) -> None:
+    """注册 Web 启动状态路由，供前端在初始化前读取启动失败原因。"""
+    from workflow_controller.web.boot import router as boot_status_router
+
+    prefix, tag = _MOUNT_BY_MODULE["boot_status"]
+    app.include_router(boot_status_router, prefix=prefix, tags=[tag])
 
 
 async def assemble_console(app: FastAPI) -> None:

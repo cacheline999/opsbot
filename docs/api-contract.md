@@ -21,7 +21,8 @@
 | POST | `/api/v1/sessions/{session_id}/upload-to-context-bay` | — |
 | GET | `/api/v1/sessions/{session_id}/upload-progress/{task_id}` | — |
 
-## Internal API — 内核/控制台内部装配面，不对消费者承诺（0 条）
+## Internal API — 内核/控制台内部装配面，不对消费者承诺（1 条）
 
 | 方法 | 路径 | 登记状态码 |
 |---|---|---|
+| GET | `/api/v1/boot/status` | — |

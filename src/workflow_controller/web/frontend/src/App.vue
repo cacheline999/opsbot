@@ -84,6 +84,9 @@ function resizeAppSidebarWithKeyboard(event: KeyboardEvent) {
 // 与「断开→重连」toast 死循环。子组件只读 useSSE 暴露的响应式状态。
 const { connect, disconnect, config } = useSSE()
 const { selectedTheme, isDark } = useAppearance()
+type BootErrorKind = 'instance_already_running' | 'boot_failed'
+const bootError = ref<string | null>(null)
+const bootErrorKind = ref<BootErrorKind | null>(null)
 
 // 浏览器标签标题跟随全局配置品牌名（config_update SSE 实时推，改品牌即时生效，
 // 无需重建前端）。index.html 的静态 <title> 只是配置到达前的回退。
@@ -96,7 +99,22 @@ watch(
 // authReady 是模块级单例，刷新后归零；根组件统一触发，保证任意路由首屏都鉴权。
 const { checkAuth } = useAuth()
 
-onMounted(() => {
+// 启动诊断先行：失败时阻断 SSE、鉴权与主界面初始化。
+async function checkBootStatus() {
+  try {
+    const response = await fetch('/api/v1/boot/status')
+    const data = await response.json() as { error: string | null; kind: BootErrorKind | null }
+    if (data.error != null) {
+      bootError.value = data.error
+      bootErrorKind.value = data.kind ?? 'boot_failed'
+      return
+    }
+  } catch {}
+}
+
+onMounted(async () => {
+  await checkBootStatus()
+  if (bootError.value !== null) return
   loadAppSidebarWidth()
   connect()
   checkAuth()
@@ -170,6 +188,15 @@ const themeOverrides = computed(() => {
     <n-dialog-provider>
       <n-message-provider>
         <NaiveBridge>
+          <div v-if="bootError !== null" class="boot-error">
+            <h1>启动失败</h1>
+            <p>{{ bootError }}</p>
+            <p v-if="bootErrorKind === 'instance_already_running'">
+              请关闭当前目录已有 controller 实例后重启。
+            </p>
+            <p v-else>请根据错误信息排查后重试。</p>
+          </div>
+          <template v-else>
           <n-layout has-sider style="height: 100%">
             <n-layout-sider
               :width="appSidebarWidth"
@@ -206,6 +233,7 @@ const themeOverrides = computed(() => {
             </n-layout>
           </n-layout>
           <SettingsModal />
+          </template>
         </NaiveBridge>
       </n-message-provider>
     </n-dialog-provider>
@@ -395,5 +423,18 @@ html[data-appearance-theme="cappuccin-latte"] .file-preview-dialog { background:
 .n-switch { --n-box-shadow-focus:0 0 0 2px rgba(124,140,255,.18) !important; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
+}
+</style>
+
+<style scoped>
+.boot-error {
+  display: flex;
+  min-height: 100vh;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem;
+  color: var(--workflow-controller-text);
+  text-align: center;
 }
 </style>
