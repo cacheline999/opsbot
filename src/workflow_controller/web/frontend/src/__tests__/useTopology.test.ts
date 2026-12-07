@@ -248,15 +248,16 @@ describe('deriveTopology — reviewer 状态迁移', () => {
     expect(topo!.reviewerDecisions).toBe(2)
   })
 
-  it('let_exit 后 resume 再 wait_and_retry：completed 被覆盖为 running', () => {
+  it('let_exit 后 wait_and_retry：completed 被覆盖后随 WAITING_RETRY 归档为 idle', () => {
     const events = [
       ev('log_auto', t(0), { hook: 'stop_hook_llm', decision: 'let_exit' }),
       ev('log_auto', t(10), { hook: 'stop_hook_llm', decision: 'wait_and_retry' }),
     ]
-    const topo = deriveTopology(events, session('running'), true)
+    const topo = deriveTopology(events, session('waiting_retry'), true)
     const reviewer = topo!.nodes.find((n) => n.role === 'reviewer')!
-    expect(reviewer.status).toBe('running')
+    expect(reviewer.status).toBe('idle')
     expect(reviewer.endedAt).toBeNull()
+    expect(topo!.edges.find((e) => e.type === 'feedback')?.status).toBe('stopped')
     expect(topo!.reviewerDecisions).toBe(2)
   })
 

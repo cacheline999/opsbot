@@ -15,6 +15,7 @@
 import { computed, ref } from 'vue'
 import type { SessionInfo, PipelineSnapshot, UsageSnapshot, ConfigInfo, ClaudeEvent, HandoffState, LoopState } from '../types/api'
 import { isWaitingRelevantEvent, waitingInputKind, type WaitingInputKind } from '../utils/waitingInput'
+import { isReviewerTruncated, REVIEWER_TRUNCATED_WARNING } from '../utils/reviewerTruncated'
 
 export type PipelineMap = Record<string, PipelineSnapshot>
 
@@ -77,6 +78,8 @@ const loopState = ref<LoopState>({
 let eventSource: EventSource | null = null
 let reconnectTimer: ReturnType<typeof setTimeout> | null = null
 let retryCount = 0
+// 同一 session 只提醒一次 reviewer 截断：事件流既会高频重复，也会在重连/刷新时回放。
+const reviewerTruncatedWarnedSessions = new Set<string>()
 
 // 指数退避重连参数：1s→2→4…→30s 封顶 + 抖动 + 重试上限，取代固定 2s 无限重试。
 // dev 模式下 uvicorn reload 会有 1-2s 空窗，需要快速重连 + 足够多的重试次数。
@@ -127,6 +130,10 @@ function _attachListeners() {
     try {
       const ev = JSON.parse(e.data) as ClaudeEvent
       if (isNoiseEvent(ev)) return                              // 跳过 thinking_tokens 等高频遥测
+      if (isReviewerTruncated(ev) && ev.session_id && !reviewerTruncatedWarnedSessions.has(ev.session_id)) {
+        reviewerTruncatedWarnedSessions.add(ev.session_id)
+        window.$message?.warning(REVIEWER_TRUNCATED_WARNING)
+      }
       if (ev.run_id) {
         _bumpRunCount(ev.run_id, isStateRelevantEvent(ev))
       }
