@@ -1,0 +1,300 @@
+{
+ "schema": "wrsi.judge/v1",
+ "kind": "judge",
+ "id": "ops-registry-invoke-node",
+ "statement": "CANNBot ops-registry-invoke：被重放的那个节点只有在确定性信号全部达标时才算通过——重放命令以 passed 退出、节点门禁 verdict 为 pass、阶段 cicd.pipeline.task.run.result 为 success、没有任何 test.case.result.status 为失败、并且（在证据里出现时）该节点 acceptance 断言全部满足（unsatisfied=0、total>0）、verifier procedure 步骤全部通过、重试未耗尽。环境与传输类失败（引擎构建失败、设备不可用、限流/超时、门禁自身 error 或 inconclusive、trace 不完整）先判为 inconclusive，不计入 pass 或 fail。判定逐臂进行、互不可见 base 与 candidate：acceptance 结果不变或更差的 candidate 与 base 同样判 fail，因此在 runEvalPath 的 G1/G2 里不构成 accuracy_improved。",
+ "inconclusive_when": [
+  {
+   "type": "json-pointer",
+   "artifact": "replay.json",
+   "pointer": "/outcome",
+   "op": "missing"
+  },
+  {
+   "type": "json-pointer",
+   "artifact": "replay.json",
+   "pointer": "/outcome",
+   "op": "eq",
+   "value": "inconclusive"
+  },
+  {
+   "type": "json-pointer",
+   "artifact": "replay.json",
+   "pointer": "/detail",
+   "op": "matches",
+   "value": "engine build failed|usage limit|rate limit|quota|overloaded|429|50\\d|timed out|timeout|ECONNRESET|ETIMEDOUT|EHOSTUNREACH|device (?:offline|not found|unavailable)|hdc[^\\n]*(?:offline|not found)|no space left|cannot connect to the docker daemon|credentials? (?:missing|not available)"
+  },
+  {
+   "type": "otlp",
+   "span": "invoke_workflow *",
+   "attribute": "error.type",
+   "op": "matches",
+   "value": "device|transport|network|infrastructure|provider|rate.?limit|quota|timeout|cancel|credential|disk|environment"
+  },
+  {
+   "type": "otlp",
+   "span": "stage *",
+   "attribute": "error.type",
+   "op": "matches",
+   "value": "device|transport|network|infrastructure|provider|rate.?limit|quota|timeout|cancel|credential|disk|environment"
+  },
+  {
+   "type": "otlp",
+   "span": "gate *",
+   "attribute": "wrsi.gate.verdict",
+   "op": "in",
+   "value": [
+    "error",
+    "inconclusive"
+   ],
+   "quantifier": "any"
+  },
+  {
+   "type": "otlp",
+   "span": "invoke_workflow *",
+   "attribute": "wrsi.trace.completeness",
+   "op": "in",
+   "value": [
+    "partial",
+    "unknown"
+   ],
+   "quantifier": "any"
+  },
+  {
+   "type": "all",
+   "of": [
+    {
+     "type": "json-pointer",
+     "artifact": "acceptance.json",
+     "pointer": "",
+     "op": "exists"
+    },
+    {
+     "type": "json-pointer",
+     "artifact": "acceptance.json",
+     "pointer": "/assertions/total",
+     "op": "le",
+     "value": 0
+    }
+   ]
+  }
+ ],
+ "criteria": [
+  {
+   "type": "json-pointer",
+   "artifact": "replay.json",
+   "pointer": "/outcome",
+   "op": "eq",
+   "value": "passed"
+  },
+  {
+   "type": "any",
+   "of": [
+    {
+     "type": "json-pointer",
+     "artifact": "replay.json",
+     "pointer": "/gate",
+     "op": "missing"
+    },
+    {
+     "type": "not",
+     "of": {
+      "type": "json-pointer",
+      "artifact": "replay.json",
+      "pointer": "/gate",
+      "op": "in",
+      "value": [
+       "reject",
+       "error",
+       "inconclusive",
+       "fail",
+       "failed"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "type": "any",
+   "of": [
+    {
+     "type": "otlp",
+     "span": "gate *",
+     "attribute": "wrsi.gate.verdict",
+     "op": "missing",
+     "quantifier": "all"
+    },
+    {
+     "type": "otlp",
+     "span": "gate *",
+     "attribute": "wrsi.gate.verdict",
+     "op": "eq",
+     "value": "pass",
+     "quantifier": "all"
+    }
+   ]
+  },
+  {
+   "type": "any",
+   "of": [
+    {
+     "type": "otlp",
+     "span": "stage *",
+     "attribute": "cicd.pipeline.task.run.result",
+     "op": "missing",
+     "quantifier": "all"
+    },
+    {
+     "type": "otlp",
+     "span": "stage *",
+     "attribute": "cicd.pipeline.task.run.result",
+     "op": "eq",
+     "value": "success",
+     "quantifier": "all"
+    }
+   ]
+  },
+  {
+   "type": "any",
+   "of": [
+    {
+     "type": "otlp",
+     "span": "*",
+     "attribute": "test.case.result.status",
+     "op": "missing",
+     "quantifier": "all"
+    },
+    {
+     "type": "not",
+     "of": {
+      "type": "otlp",
+      "span": "*",
+      "attribute": "test.case.result.status",
+      "op": "in",
+      "value": [
+       "fail",
+       "failed",
+       "error",
+       "timeout"
+      ],
+      "quantifier": "any"
+     }
+    }
+   ]
+  },
+  {
+   "type": "any",
+   "of": [
+    {
+     "type": "otlp",
+     "span": "*",
+     "attribute": "test.suite.run.status",
+     "op": "missing",
+     "quantifier": "all"
+    },
+    {
+     "type": "otlp",
+     "span": "*",
+     "attribute": "test.suite.run.status",
+     "op": "eq",
+     "value": "pass",
+     "quantifier": "all"
+    }
+   ]
+  },
+  {
+   "type": "any",
+   "of": [
+    {
+     "type": "json-pointer",
+     "artifact": "acceptance.json",
+     "pointer": "",
+     "op": "missing"
+    },
+    {
+     "type": "all",
+     "of": [
+      {
+       "type": "json-pointer",
+       "artifact": "acceptance.json",
+       "pointer": "/node",
+       "op": "exists"
+      },
+      {
+       "type": "json-pointer",
+       "artifact": "acceptance.json",
+       "pointer": "/status",
+       "op": "eq",
+       "value": "pass"
+      },
+      {
+       "type": "json-pointer",
+       "artifact": "acceptance.json",
+       "pointer": "/assertions/total",
+       "op": "ge",
+       "value": 1
+      },
+      {
+       "type": "json-pointer",
+       "artifact": "acceptance.json",
+       "pointer": "/assertions/satisfied",
+       "op": "ge",
+       "value": 1
+      },
+      {
+       "type": "json-pointer",
+       "artifact": "acceptance.json",
+       "pointer": "/assertions/unsatisfied",
+       "op": "eq",
+       "value": 0
+      },
+      {
+       "type": "json-pointer",
+       "artifact": "acceptance.json",
+       "pointer": "/exhausted",
+       "op": "ne",
+       "value": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "type": "any",
+   "of": [
+    {
+     "type": "json-pointer",
+     "artifact": "verifier.json",
+     "pointer": "",
+     "op": "missing"
+    },
+    {
+     "type": "all",
+     "of": [
+      {
+       "type": "json-pointer",
+       "artifact": "verifier.json",
+       "pointer": "/steps/total",
+       "op": "ge",
+       "value": 1
+      },
+      {
+       "type": "json-pointer",
+       "artifact": "verifier.json",
+       "pointer": "/steps/failed",
+       "op": "eq",
+       "value": 0
+      },
+      {
+       "type": "json-pointer",
+       "artifact": "verifier.json",
+       "pointer": "/steps/unchecked",
+       "op": "eq",
+       "value": 0
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

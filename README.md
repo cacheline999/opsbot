@@ -7,6 +7,7 @@
 | `src/workflow_controller/web/` | Web 组合根、控制台装配（复用 axcor 的内核 HTTP 路由）、Context Bay 领域路由、SPA、Insight 反代、前端源码 |
 | `src/workflow_controller/context_bay_exporter/` | Context Bay（insight 库）导出转换 |
 | `tests/` | 控制台装配、Insight 反代与 Context Bay 路由、控制台自有端点约定（`tests/contract/manifest.yaml`）、导出、e2e shim 测试 |
+| `integrations/workflow-rsi/` | 把 OpsBot 接成 workflow-rsi 执行器的命令行 `wrsi-opsbot`（Node，经内核的 `/api/v1/runs`）及其用例，不随发行包分发 |
 | `install.sh` | 面向用户的唯一正式安装入口 |
 | `axcor.lock` | 构建所用 axcor 提交的锁定 |
 

@@ -1,0 +1,374 @@
+{
+ "schema": "wrsi.policy/v1",
+ "kind": "policy",
+ "id": "cannbot-ops-registry-invoke-loop",
+ "note": "CANNBot ops-registry-invoke（OpsBot 执行）的停止族表。判据作用于 RSI 自己收集的证据：OTLP 快照（schemas/otel/spans.yaml 的 wrsi.run/wrsi.stage/wrsi.activity/wrsi.gate/wrsi.test.case span）与 RSI 的 stop-facts.json 投影（snapshotStopFacts，run-snapshot.ts:289）。first match wins；不匹配任何规则的停止落到 unmapped_family。节点的 max_retries/on_exhaust 不改变族：重试耗尽后的停止按最后一次失败的 error.type 归族，on_exhaust=continue 的节点若整体 Run 仍 success 则为 S0。",
+ "stop_families": [
+  {
+   "family": "F10",
+   "match": [
+    {
+     "type": "json-pointer",
+     "artifact": "stop-facts.json",
+     "pointer": "/terminal",
+     "op": "missing"
+    }
+   ],
+   "note": "没有终止事件：Run 卡住、agent CLI 被杀或墙钟到点，循环的 supervisor 判定停滞"
+  },
+  {
+   "family": "S0",
+   "match": [
+    {
+     "type": "json-pointer",
+     "artifact": "stop-facts.json",
+     "pointer": "/terminal",
+     "op": "eq",
+     "value": "completed"
+    },
+    {
+     "type": "json-pointer",
+     "artifact": "stop-facts.json",
+     "pointer": "/engine_classification",
+     "op": "eq",
+     "value": "success"
+    }
+   ],
+   "note": "cicd.pipeline.result=success：所有节点到达 pass，门禁已折进该结果"
+  },
+  {
+   "family": "F14",
+   "match": [
+    {
+     "type": "json-pointer",
+     "artifact": "stop-facts.json",
+     "pointer": "/terminal",
+     "op": "eq",
+     "value": "completed"
+    }
+   ],
+   "note": "终止为 completed 但 cicd.pipeline.result 不是 success：证据自相矛盾，按未映射诊断"
+  },
+  {
+   "family": "F13",
+   "match": [
+    {
+     "type": "any",
+     "of": [
+      {
+       "type": "json-pointer",
+       "artifact": "stop-facts.json",
+       "pointer": "/terminal",
+       "op": "eq",
+       "value": "cancelled"
+      },
+      {
+       "type": "json-pointer",
+       "artifact": "stop-facts.json",
+       "pointer": "/engine_classification",
+       "op": "eq",
+       "value": "cancellation"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "family": "F14",
+   "match": [
+    {
+     "type": "json-pointer",
+     "artifact": "stop-facts.json",
+     "pointer": "/error",
+     "op": "missing"
+    },
+    {
+     "type": "json-pointer",
+     "artifact": "stop-facts.json",
+     "pointer": "/failures/0",
+     "op": "missing"
+    }
+   ],
+   "note": "证据缺失：失败的 Run 既没有 error.type，也没有失败阶段 span"
+  },
+  {
+   "family": "F12",
+   "match": [
+    {
+     "type": "json-pointer",
+     "artifact": "stop-facts.json",
+     "pointer": "/error/code",
+     "op": "matches",
+     "value": "^(preflight|precheck|pre_check|startup_check)"
+    }
+   ],
+   "note": "启动前检查失败：需要人处理，循环不自动重跑"
+  },
+  {
+   "family": "F1",
+   "match": [
+    {
+     "type": "any",
+     "of": [
+      {
+       "type": "json-pointer",
+       "artifact": "stop-facts.json",
+       "pointer": "/error/code",
+       "op": "matches",
+       "value": "accept(ance)?|assert(ion)?|contract|output_(missing|invalid|undeclared)|invalid_(request|input|operator|manifest)|schema_(invalid|violation)|registry_(manifest|contract)_invalid"
+      }
+     ]
+    }
+   ],
+   "note": "契约与 schema 违例；验收断言失败归 F5（验证未通过）"
+  },
+  {
+   "family": "F3",
+   "match": [
+    {
+     "type": "json-pointer",
+     "artifact": "stop-facts.json",
+     "pointer": "/error/code",
+     "op": "matches",
+     "value": "budget|step_(limit|budget)|token_(limit|budget)|max_tokens|context_(window|length)|too_long|turn_limit"
+    }
+   ],
+   "note": "agent 预算：步数、上下文或 token 预算耗尽"
+  },
+  {
+   "family": "F4",
+   "match": [
+    {
+     "type": "json-pointer",
+     "artifact": "stop-facts.json",
+     "pointer": "/error/code",
+     "op": "matches",
+     "value": "workspace|write_scope|protected_path|dirty_(worktree|workspace)|out_of_scope_(write|change)"
+    }
+   ],
+   "note": "工作区门禁：agent 写到声明范围之外"
+  },
+  {
+   "family": "F8",
+   "match": [
+    {
+     "type": "any",
+     "of": [
+      {
+       "type": "json-pointer",
+       "artifact": "stop-facts.json",
+       "pointer": "/error/code",
+       "op": "matches",
+       "value": "transport|rate.?limit|overload|\\b429\\b|\\b5\\d\\d\\b|timed?.?out|econnreset|fetch.?failed|credit|quota|insufficient_balance|model_(unavailable|error|transport)|provider_error|agent_(session|cli|process)_(failed|died|exited|crash|crashed)"
+      },
+      {
+       "type": "json-pointer",
+       "artifact": "stop-facts.json",
+       "pointer": "/credit_exhausted",
+       "op": "eq",
+       "value": true
+      }
+     ]
+    }
+   ],
+   "note": "模型传输：中转/限流/额度，以及 agent CLI 进程自己死掉（会话中断，与引擎逻辑无关）"
+  },
+  {
+   "family": "F11",
+   "match": [
+    {
+     "type": "json-pointer",
+     "artifact": "stop-facts.json",
+     "pointer": "/error/code",
+     "op": "matches",
+     "value": "toolchain|environment|env_(missing|invalid)|missing_(tool|binary|command|dependency|interpreter)|not_installed|enoent|command_not_found|sdk_missing|node_version|python_version|dependency_missing"
+    }
+   ],
+   "note": "环境与工具链：缺工具、缺依赖、版本不对；排在构建失败之前，缺工具链导致的编译失败按环境重跑"
+  },
+  {
+   "family": "F2",
+   "match": [
+    {
+     "type": "any",
+     "of": [
+      {
+       "type": "json-pointer",
+       "artifact": "stop-facts.json",
+       "pointer": "/error/code",
+       "op": "matches",
+       "value": "build|compile|configure|package|bundle|link_failed|typecheck|tsc_failed"
+      },
+      {
+       "type": "otlp",
+       "span": "stage build*",
+       "attribute": "cicd.pipeline.task.run.result",
+       "op": "in",
+       "value": [
+        "failure",
+        "error"
+       ]
+      }
+     ]
+    }
+   ],
+   "note": "构建失败：算子的构建/编译/打包步骤不过，且工具链本身齐全"
+  },
+  {
+   "family": "F7",
+   "match": [
+    {
+     "type": "any",
+     "of": [
+      {
+       "type": "otlp",
+       "span": "gate *",
+       "attribute": "wrsi.gate.verdict",
+       "op": "eq",
+       "value": "inconclusive"
+      },
+      {
+       "type": "json-pointer",
+       "artifact": "stop-facts.json",
+       "pointer": "/error/code",
+       "op": "matches",
+       "value": "evidence_(missing|invalid)|measurement_(missing|invalid|inconclusive)|no_test_results|report_(missing|invalid)"
+      }
+     ]
+    }
+   ],
+   "note": "测量证据无效：门禁拿不到可判定的证据，或测试结果没落盘"
+  },
+  {
+   "family": "F5",
+   "match": [
+    {
+     "type": "any",
+     "of": [
+      {
+       "type": "otlp",
+       "span": "gate *",
+       "attribute": "wrsi.gate.verdict",
+       "op": "eq",
+       "value": "reject"
+      },
+      {
+       "type": "json-pointer",
+       "artifact": "stop-facts.json",
+       "pointer": "/measurement/failed",
+       "op": "gt",
+       "value": 0
+      },
+      {
+       "type": "json-pointer",
+       "artifact": "stop-facts.json",
+       "pointer": "/error/code",
+       "op": "matches",
+       "value": "verif(y|ication)_(failed|rejected)|verifier_reject|review_rejected|test_failed"
+      }
+     ]
+    }
+   ],
+   "note": "验证未通过：verifying 节点的 verifier 拒绝，或冻结用例有 fail"
+  },
+  {
+   "family": "F10",
+   "match": [
+    {
+     "type": "json-pointer",
+     "artifact": "stop-facts.json",
+     "pointer": "/engine_classification",
+     "op": "eq",
+     "value": "timeout"
+    }
+   ],
+   "note": "Run 结果为 timeout 且没有更具体的原因码：节点停在 running/verifying 不再推进"
+  },
+  {
+   "family": "F9",
+   "match": [
+    {
+     "type": "any",
+     "of": [
+      {
+       "type": "otlp",
+       "span": "gate *",
+       "attribute": "wrsi.gate.verdict",
+       "op": "eq",
+       "value": "error"
+      },
+      {
+       "type": "json-pointer",
+       "artifact": "stop-facts.json",
+       "pointer": "/error/code",
+       "op": "matches",
+       "value": "internal|reducer|lease|invalid_session|session_id_invalid|unknown_model|unsupported_|orchestrat|state_(invalid|corrupt)|unhandled|panic|node_status_invalid"
+      }
+     ]
+    }
+   ],
+   "note": "引擎内部：门禁自身出错、状态机走到非法转移（pending→running→executed→verifying→awaiting_approval→pass/fail 之外）、会话/租约管理出错"
+  }
+ ],
+ "unmapped_family": "F14",
+ "category_rules": [
+  {
+   "pattern": "operators/*/**",
+   "category": "tool",
+   "target": "$1"
+  },
+  {
+   "pattern": "skills/*/**",
+   "category": "skill",
+   "target": "$1"
+  },
+  {
+   "pattern": "**/.mcp.json",
+   "category": "mcp"
+  },
+  {
+   "pattern": "**/*mcp*/**",
+   "category": "mcp"
+  },
+  {
+   "pattern": "**/*mcp*",
+   "category": "mcp"
+  },
+  {
+   "pattern": "**/prompts/**",
+   "category": "prompt"
+  },
+  {
+   "pattern": "**/*.prompt.md",
+   "category": "prompt"
+  },
+  {
+   "pattern": "**/agents/**",
+   "category": "agent-config"
+  },
+  {
+   "pattern": "**/tools/**",
+   "category": "tool"
+  },
+  {
+   "pattern": "**/workflows/**",
+   "category": "workflow-code"
+  },
+  {
+   "pattern": "**/package.json",
+   "category": "build-config"
+  },
+  {
+   "pattern": "**/tsconfig*.json",
+   "category": "build-config"
+  },
+  {
+   "pattern": "**/*.md",
+   "category": "docs"
+  },
+  {
+   "pattern": "docs/**",
+   "category": "docs"
+  }
+ ]
+}

@@ -1,0 +1,33 @@
+{
+  "schema": "wrsi.product/v1",
+  "id": "cannbot-glacier",
+  "version": "1.0.0",
+  "actions": {
+    "prepare@1": [
+      { "argv": ["wrsi-opsbot", "prepare", "{workspace}", "{library}", "{version}"], "cwd": ".", "env_names": [], "timeout_ms": 60000 }
+    ],
+    "run@1": {
+      "start": { "argv": ["wrsi-opsbot", "start", "--program", "workflows/op-develop.yaml", "--input-dir", "{input_dir}", "{workspace}", "{state_dir}"], "cwd": ".", "env_names": ["OPSBOT_URL"], "timeout_ms": 120000 },
+      "drive": { "argv": ["wrsi-opsbot", "drive", "{state_dir}"], "cwd": ".", "env_names": ["OPSBOT_URL", "OPSBOT_POLL_MS"], "timeout_ms": 86400000 },
+      "status": { "argv": ["wrsi-opsbot", "status", "--cursor", "{cursor}", "{state_dir}"], "cwd": ".", "env_names": ["OPSBOT_URL"], "timeout_ms": 120000 },
+      "run_id": { "stdout_json_field": "run_id" }
+    },
+    "control@1": {
+      "pause": { "argv": ["wrsi-opsbot", "pause", "{state_dir}"], "cwd": ".", "env_names": ["OPSBOT_URL", "OPSBOT_POLL_MS"], "timeout_ms": 600000 },
+      "resume": { "argv": ["wrsi-opsbot", "resume", "{state_dir}"], "cwd": ".", "env_names": ["OPSBOT_URL"], "timeout_ms": 120000 },
+      "stop": { "argv": ["wrsi-opsbot", "stop", "{state_dir}"], "cwd": ".", "env_names": ["OPSBOT_URL"], "timeout_ms": 120000 }
+    },
+    "rewind@1": [
+      { "argv": ["wrsi-opsbot", "rewind", "--nodes", "{nodes}", "{state_dir}", "{input_dir}"], "cwd": ".", "env_names": ["OPSBOT_URL"], "timeout_ms": 600000 }
+    ],
+    "structure@1": [
+      { "argv": ["wrsi-opsbot", "structure", "--program", "workflows/op-develop.yaml", "{workspace}", "{artifacts_dir}"], "cwd": ".", "env_names": [], "timeout_ms": 60000 }
+    ],
+    "replay@1": [
+      { "argv": ["wrsi-opsbot", "replay", "--program", "workflows/op-develop.yaml", "{input_dir}", "{state_dir}", "{attempt_id}", "{artifacts_dir}"], "cwd": ".", "env_names": ["OPSBOT_URL", "OPSBOT_POLL_MS"], "timeout_ms": 14400000 }
+    ],
+    "export@1": [
+      { "argv": ["wrsi-opsbot", "export", "{state_dir}", "{artifacts_dir}"], "cwd": ".", "env_names": ["OPSBOT_URL", "OPSBOT_POLL_MS"], "timeout_ms": 1800000 }
+    ]
+  }
+}
